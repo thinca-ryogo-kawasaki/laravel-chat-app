@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Conversation;
+use App\Models\Message;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -16,7 +18,8 @@ class ChatController extends Controller
      */
     public function index(): View
     {
-        return view('chat');
+        $conversations = Conversation::latest()->get();
+        return view('chat', compact('conversations'));
     }
 
     /**
@@ -26,9 +29,27 @@ class ChatController extends Controller
     {
         $request->validate([
             'message' => ['required', 'string', 'max:4000'],
+            'conversation_id' => ['nullable', 'integer', 'exists:conversations,id'],
         ]);
 
         $message = $request->string('message')->toString();
+        $conversationId = $request->integer('conversation_id');
+
+        // 会話を取得または作成
+        if ($conversationId) {
+            $conversation = Conversation::findOrFail($conversationId);
+        } else {
+            $conversation = Conversation::create([
+                'title' => mb_substr($message, 0, 50),
+            ]);
+        }
+
+        // ユーザーメッセージを保存
+        Message::create([
+            'conversation_id' => $conversation->id,
+            'role' => 'user',
+            'content' => $message,
+        ]);
 
         $model = config('services.prism.model');
         if (! is_string($model) || $model === '') {
@@ -42,8 +63,18 @@ class ChatController extends Controller
                 ->withPrompt($message)
                 ->asText();
 
+            $replyText = $response->text;
+
+            // アシスタントの返信を保存
+            Message::create([
+                'conversation_id' => $conversation->id,
+                'role' => 'assistant',
+                'content' => $replyText,
+            ]);
+
             return response()->json([
-                'reply' => $response->text,
+                'reply' => $replyText,
+                'conversation_id' => $conversation->id,
             ]);
         } catch (Throwable $e) {
             // エラー詳細はログ（storage/logs/laravel.log）にのみ記録する
@@ -53,5 +84,36 @@ class ChatController extends Controller
                 'error' => 'LLM への問い合わせに失敗しました。管理者にご確認ください。',
             ], 500);
         }
+    }
+
+    /**
+     * 会話一覧を取得する。
+     */
+    public function conversations(): JsonResponse
+    {
+        $conversations = Conversation::latest()->get();
+        return response()->json($conversations);
+    }
+
+    /**
+     * 特定の会話のメッセージを取得する。
+     */
+    public function show(Conversation $conversation): JsonResponse
+    {
+        $messages = Message::where('conversation_id', $conversation->id)->orderBy('created_at')->get();
+
+        return response()->json([
+            'conversation' => $conversation,
+            'messages' => $messages,
+        ]);
+    }
+
+    /**
+     * 会話を削除する。
+     */
+    public function destroy(Conversation $conversation): JsonResponse
+    {
+        $conversation->delete();
+        return response()->json(['message' => 'Conversation deleted.']);
     }
 }

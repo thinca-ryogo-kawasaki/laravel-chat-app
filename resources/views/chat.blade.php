@@ -13,10 +13,85 @@
             background: #f5f5f7;
             color: #1d1d1f;
         }
-        .container {
-            max-width: 720px;
-            margin: 0 auto;
+        .wrapper {
+            display: flex;
             height: 100vh;
+        }
+        .sidebar {
+            width: 250px;
+            background: #fff;
+            border-right: 1px solid #e5e5ea;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+        }
+        .sidebar-header {
+            padding: 16px 20px;
+            font-weight: 600;
+            font-size: 14px;
+            border-bottom: 1px solid #e5e5ea;
+        }
+        .conversations-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 8px;
+        }
+        .conversation-item {
+            padding: 12px 16px;
+            margin: 4px 0;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: background-color 0.2s;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            group: true;
+        }
+        .conversation-item:hover {
+            background: #f5f5f7;
+        }
+        .conversation-item.active {
+            background: #007aff;
+            color: #fff;
+        }
+        .conversation-item .title {
+            flex: 1;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .conversation-item .delete-btn {
+            background: none;
+            border: none;
+            color: #999;
+            cursor: pointer;
+            padding: 4px 8px;
+            font-size: 16px;
+            display: none;
+        }
+        .conversation-item:hover .delete-btn {
+            display: block;
+        }
+        .conversation-item.active .delete-btn {
+            color: #fff;
+        }
+        .new-chat-btn {
+            padding: 12px 16px;
+            margin: 8px;
+            background: #007aff;
+            color: #fff;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 14px;
+        }
+        .new-chat-btn:hover {
+            background: #0051d5;
+        }
+        .container {
+            flex: 1;
             display: flex;
             flex-direction: column;
         }
@@ -73,15 +148,22 @@
     </style>
 </head>
 <body>
-    <div class="container">
-        <header>Prism チャットサンプル <small>Anthropic Claude × Laravel</small></header>
-        <div id="messages">
-            <div class="msg assistant">こんにちは！何でも聞いてください。</div>
+    <div class="wrapper">
+        <div class="sidebar">
+            <button class="new-chat-btn" id="new-chat-btn">新規チャット</button>
+            <div class="sidebar-header">会話履歴</div>
+            <div class="conversations-list" id="conversations-list"></div>
         </div>
-        <form id="chat-form">
-            <textarea id="input" rows="1" placeholder="メッセージを入力..." autocomplete="off"></textarea>
-            <button type="submit" id="send-btn">送信</button>
-        </form>
+        <div class="container">
+            <header>Prism チャットサンプル <small>Anthropic Claude × Laravel</small></header>
+            <div id="messages">
+                <div class="msg assistant">こんにちは！何でも聞いてください。</div>
+            </div>
+            <form id="chat-form">
+                <textarea id="input" rows="1" placeholder="メッセージを入力..." autocomplete="off"></textarea>
+                <button type="submit" id="send-btn">送信</button>
+            </form>
+        </div>
     </div>
 
     <script>
@@ -90,6 +172,10 @@
         const input = document.getElementById('input');
         const sendBtn = document.getElementById('send-btn');
         const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
+        const conversationsList = document.getElementById('conversations-list');
+        const newChatBtn = document.getElementById('new-chat-btn');
+
+        let currentConversationId = null;
 
         function addMessage(text, type) {
             const div = document.createElement('div');
@@ -99,6 +185,81 @@
             messagesEl.scrollTop = messagesEl.scrollHeight;
             return div;
         }
+
+        async function loadConversations() {
+            try {
+                const res = await fetch('{{ route('conversations') }}');
+                const conversations = await res.json();
+                renderConversations(conversations);
+            } catch (err) {
+                console.error('Failed to load conversations:', err);
+            }
+        }
+
+        function renderConversations(conversations) {
+            conversationsList.innerHTML = '';
+            conversations.forEach(conv => {
+                const item = document.createElement('div');
+                item.className = 'conversation-item' + (currentConversationId === conv.id ? ' active' : '');
+                item.innerHTML = `
+                    <span class="title">${conv.title || 'Untitled'}</span>
+                    <button class="delete-btn" data-id="${conv.id}">×</button>
+                `;
+                item.querySelector('.title').addEventListener('click', () => loadConversation(conv.id));
+                item.querySelector('.delete-btn').addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    deleteConversation(conv.id);
+                });
+                conversationsList.appendChild(item);
+            });
+        }
+
+        async function loadConversation(conversationId) {
+            try {
+                const res = await fetch(`/api/conversations/${conversationId}`);
+                const data = await res.json();
+                currentConversationId = conversationId;
+                messagesEl.innerHTML = '';
+
+                data.messages.forEach(msg => {
+                    addMessage(msg.content, msg.role);
+                });
+
+                loadConversations();
+            } catch (err) {
+                console.error('Failed to load conversation:', err);
+            }
+        }
+
+        async function deleteConversation(conversationId) {
+            if (!confirm('この会話を削除しますか？')) return;
+
+            try {
+                const res = await fetch(`/api/conversations/${conversationId}`, {
+                    method: 'DELETE',
+                    headers: {
+                        'X-CSRF-TOKEN': csrfToken,
+                        'Accept': 'application/json',
+                    },
+                });
+
+                if (res.ok) {
+                    if (currentConversationId === conversationId) {
+                        currentConversationId = null;
+                        messagesEl.innerHTML = '<div class="msg assistant">こんにちは！何でも聞いてください。</div>';
+                    }
+                    loadConversations();
+                }
+            } catch (err) {
+                console.error('Failed to delete conversation:', err);
+            }
+        }
+
+        newChatBtn.addEventListener('click', () => {
+            currentConversationId = null;
+            messagesEl.innerHTML = '<div class="msg assistant">こんにちは！何でも聞いてください。</div>';
+            loadConversations();
+        });
 
         form.addEventListener('submit', async (e) => {
             e.preventDefault();
@@ -118,13 +279,18 @@
                         'X-CSRF-TOKEN': csrfToken,
                         'Accept': 'application/json',
                     },
-                    body: JSON.stringify({ message }),
+                    body: JSON.stringify({
+                        message,
+                        conversation_id: currentConversationId,
+                    }),
                 });
                 const data = await res.json();
                 typing.remove();
 
                 if (res.ok) {
+                    currentConversationId = data.conversation_id;
                     addMessage(data.reply, 'assistant');
+                    loadConversations();
                 } else {
                     addMessage(data.error || 'エラーが発生しました', 'error');
                 }
@@ -138,9 +304,7 @@
         });
 
         // Enterで送信、Shift+Enterで改行
-        // IME（日本語変換）の確定Enterは送信しない
         input.addEventListener('keydown', (e) => {
-            // 変換確定中のEnterは無視（isComposing / keyCode 229 でIME入力を判定）
             if (e.isComposing || e.keyCode === 229) {
                 return;
             }
@@ -149,6 +313,9 @@
                 form.requestSubmit();
             }
         });
+
+        // ページ読み込み時に会話履歴を読み込む
+        loadConversations();
     </script>
 </body>
 </html>
