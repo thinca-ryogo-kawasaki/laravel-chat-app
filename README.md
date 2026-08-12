@@ -4,6 +4,39 @@
 
 > **Note:** 本リポジトリは **ハンズオン用のテストアプリ** です。学習・検証目的で作成しており、本番運用は想定していません。
 
+## クイックスタート
+
+以下のコマンドを上から順に実行すると、最短で起動できます。
+
+**前提環境:** PHP ^8.3 / Composer / SQLite
+
+```bash
+# 1. 依存パッケージのインストール
+composer install
+
+# 2. 環境変数ファイルの作成（ホームディレクトリ直下に配置）
+cp .env.example ~/.env.laravel-chat-app
+chmod 600 ~/.env.laravel-chat-app
+
+# 3. APP_KEY を生成（~/.env.laravel-chat-app に自動で書き込まれます）
+php artisan key:generate
+
+# 4. データベースの準備
+touch database/database.sqlite
+php artisan migrate
+
+# 5. 起動
+php artisan serve
+```
+
+起動する前に、`~/.env.laravel-chat-app` を編集して `ANTHROPIC_API_KEY`（Anthropic Console で発行した API キー）と
+`PRISM_MODEL`（例: `claude-haiku-4-5-20251001`）を設定してください。
+
+起動後、ブラウザで http://127.0.0.1:8000/chat を開くとチャット画面が表示されます。
+
+環境変数ファイルの参照先の詳細な仕組みは [セットアップ](#セットアップ) と
+[環境変数ファイルの参照先について](#環境変数ファイルの参照先について) を参照してください。
+
 ## 機能
 
 - ブラウザ上のチャット画面から Claude にメッセージを送信し、返信を表示
